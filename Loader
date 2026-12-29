@@ -1,0 +1,2876 @@
+local env = (getgenv and getgenv()) or _G
+if env.KingdomCleanup then
+    pcall(env.KingdomCleanup)
+    env.KingdomCleanup = nil
+end
+local Library = loadstring(
+    game:HttpGet("https://raw.githubusercontent.com/Shawiy/kingdom/refs/heads/main/library?v=" .. tostring(os.time()))
+)()
+local UI = Library.new({
+    Title = "Kingdom",
+    Version = "Premium",
+    VersionColor = Color3.fromRGB(255, 255, 255),
+    DiscordLink = "discord.gg/XXYtmuVaNK",
+    StartTab = "Combate",
+    Language = "Sistema",
+    Translations = {
+        ["Combate"] = "Combat",
+        ["Jogador"] = "Player",
+        ["Diversos"] = "Misc",
+        ["Ambiente"] = "Environment",
+        ["Glitch"] = "Glitch",
+        ["Visual"] = "Visual",
+        ["Binds"] = "Binds",
+        ["Veículo"] = "Vehicle",
+        ["Remoções"] = "Removals",
+        ["Iluminação"] = "Lighting",
+        ["Som de Tiro"] = "Shot Sound",
+        ["Volume do Som de Tiro"] = "Shot Sound Volume",
+        ["Usar Roupa Padrão"] = "Use Default Outfit",
+        ["Altura do Pulo"] = "Jump Height",
+        ["Velocidade da Passada"] = "Step Speed",
+        ["Tamanho da Mira"] = "Crosshair Size",
+        ["Ative para ajustar a cadência de cada arma."] = "Enable to adjust each weapon's fire rate.",
+        ["Ative para modificar o veículo."] = "Enable to modify the vehicle.",
+        ["Ative para escolher o som e o volume."] = "Enable to choose the sound and volume.",
+        ["Ative para escolher o horário."] = "Enable to choose the time of day.",
+        ["Use '/e wave' no chat para teleportar-se um pouco para frente."] = "Use '/e wave' in chat to teleport a little forward.",
+        ["Remova o mecanismo de sentar nas mesas do pátio"] = "Removes the sitting mechanic from the yard tables",
+        ["Faz você fazer o Glitch de ir para o teto ou lado de fora da prisão apertando 'C' rapidamente perto das mesas e arquibancada do pátio"] = "Glitch onto the roof or outside the prison by quickly pressing 'C' near the yard tables and bleachers",
+        ["Ative e aperte a tecla do Ragdoll para cair. Aperte espaço para pular alto e levantar"] = "Enable and press the Ragdoll key to fall. Press space to jump high and get up",
+        ["Script carregado com sucesso."] = "Script loaded successfully.",
+        ["Não foi possível carregar sua roupa."] = "Could not load your outfit.",
+    },
+})
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Debris = game:GetService("Debris")
+local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local player = Players.LocalPlayer
+local backpack = player:WaitForChild("Backpack")
+local originalLighting = {
+    TimeOfDay = Lighting.TimeOfDay,
+    Brightness = Lighting.Brightness,
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+    GlobalShadows = Lighting.GlobalShadows,
+    ShadowSoftness = Lighting.ShadowSoftness,
+    FogEnd = Lighting.FogEnd,
+    FogStart = Lighting.FogStart,
+    FogColor = Lighting.FogColor,
+}
+local originalMaxZoom = player.CameraMaxZoomDistance
+local originalMinZoom = player.CameraMinZoomDistance
+local originalFov = Workspace.CurrentCamera and Workspace.CurrentCamera.FieldOfView or 70
+local alive = true
+local connections = {}
+local function track(conn)
+    if conn then
+        table.insert(connections, conn)
+    end
+    return conn
+end
+local gc = { conns = {}, maps = {} }
+do
+    local function isDead(instance)
+        return typeof(instance) == "Instance" and not instance:IsDescendantOf(game)
+    end
+    gc.track = function(instance, conn)
+        local list = gc.conns[instance]
+        if not list then
+            list = {}
+            gc.conns[instance] = list
+        end
+        table.insert(list, conn)
+        return conn
+    end
+    gc.watch = function(map)
+        table.insert(gc.maps, map)
+        return map
+    end
+    gc.release = function(onlyDead)
+        for instance, list in pairs(gc.conns) do
+            if not onlyDead or isDead(instance) then
+                for _, conn in ipairs(list) do
+                    conn:Disconnect()
+                end
+                gc.conns[instance] = nil
+            end
+        end
+    end
+    task.spawn(function()
+        while alive do
+            task.wait(10)
+            if alive then
+                gc.release(true)
+                for _, map in ipairs(gc.maps) do
+                    for key in pairs(map) do
+                        if isDead(key) then
+                            map[key] = nil
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+local function findChildCI(parent, name)
+    if not parent then
+        return nil
+    end
+    name = name:lower()
+    for _, child in ipairs(parent:GetChildren()) do
+        if child.Name:lower() == name then
+            return child
+        end
+    end
+    return nil
+end
+local function getCharacter()
+    return player.Character
+end
+local CombateTab = UI:CreateTab({ Name = "Combate" })
+local JogadorTab = UI:CreateTab({ Name = "Jogador" })
+local DiversosTab = UI:CreateTab({ Name = "Diversos" })
+local AmbienteTab = UI:CreateTab({ Name = "Ambiente" })
+local VisualTab = UI:CreateTab({ Name = "Visual" })
+local GlitchTab = UI:CreateTab({ Name = "Glitch" })
+local BindsTab = UI:CreateTab({ Name = "Binds" })
+local AllWeapons = { "M4A1", "M9", "FAL", "Remington 870", "AK47", "MP5", "Revolver" }
+local weaponRates = {
+    M4A1 = 0.085,
+    M9 = 0.12,
+    FAL = 0.085,
+    ["Remington 870"] = 0.45,
+    AK47 = 0.095,
+    MP5 = 0.095,
+    Revolver = 0.255,
+}
+local gunNames = {}
+for _, n in ipairs(AllWeapons) do
+    gunNames[n] = true
+end
+gunNames["AK-47"] = true
+gunNames["M700"] = true
+task.spawn(function()
+    local tools = ReplicatedStorage:FindFirstChild("Tools")
+    local guns = tools and tools:FindFirstChild("Guns")
+    if guns then
+        for _, child in ipairs(guns:GetChildren()) do
+            gunNames[child.Name] = true
+        end
+    end
+end)
+local isGun
+do
+    local cache = gc.watch({})
+    local function detect(tool)
+        if tool.Name:lower():find("taser") then
+            return false
+        end
+        if gunNames[tool.Name] or tool:GetAttribute("FireRate") ~= nil then
+            return true
+        end
+        return tool:FindFirstChild("ShootSound", true) ~= nil or tool:FindFirstChild("Muzzle", true) ~= nil
+    end
+    isGun = function(tool)
+        if not tool or not tool:IsA("Tool") then
+            return false
+        end
+        if cache[tool] then
+            return true
+        end
+        local result = detect(tool)
+        if result then
+            cache[tool] = true
+        end
+        return result
+    end
+end
+local function toolGet(tool, key)
+    local attr = tool:GetAttribute(key)
+    if attr ~= nil then
+        return attr
+    end
+    local child = tool:FindFirstChild(key)
+    if child and child:IsA("ValueBase") then
+        return child.Value
+    end
+    return nil
+end
+local function toolSet(tool, key, value)
+    local attr = tool:GetAttribute(key)
+    if attr ~= nil then
+        if attr ~= value then
+            tool:SetAttribute(key, value)
+        end
+        return
+    end
+    local child = tool:FindFirstChild(key)
+    if child and child:IsA("ValueBase") then
+        child.Value = value
+    end
+end
+local rapidFireEnabled = false
+local originalFireValues = gc.watch({})
+local rateFor
+do
+    local function normalize(name)
+        return (name:lower():gsub("[^%w]", ""))
+    end
+    rateFor = function(name)
+        local key = normalize(name)
+        for weapon, rate in pairs(weaponRates) do
+            if normalize(weapon) == key then
+                return rate
+            end
+        end
+        return nil
+    end
+end
+local function applyRapidFireToTool(tool)
+    if not isGun(tool) then
+        return
+    end
+    if rapidFireEnabled then
+        local rate = rateFor(tool.Name)
+        if not rate then
+            return
+        end
+        if originalFireValues[tool] == nil then
+            originalFireValues[tool] = {
+                Rate = toolGet(tool, "FireRate"),
+                Auto = toolGet(tool, "AutoFire"),
+            }
+        end
+        toolSet(tool, "FireRate", math.max(rate, 0.05))
+        toolSet(tool, "AutoFire", true)
+    else
+        local orig = originalFireValues[tool]
+        if orig then
+            if orig.Rate ~= nil then
+                toolSet(tool, "FireRate", orig.Rate)
+            end
+            if orig.Auto ~= nil then
+                toolSet(tool, "AutoFire", orig.Auto)
+            end
+            originalFireValues[tool] = nil
+        end
+    end
+end
+local function scanTools()
+    for _, t in ipairs(backpack:GetChildren()) do
+        if t:IsA("Tool") then
+            applyRapidFireToTool(t)
+        end
+    end
+    local char = getCharacter()
+    if char then
+        for _, t in ipairs(char:GetChildren()) do
+            if t:IsA("Tool") then
+                applyRapidFireToTool(t)
+            end
+        end
+    end
+end
+local noSpreadEnabled = false
+local noSpreadOldValues = gc.watch({})
+local noSpreadBlacklist = { ["Remington 870"] = true }
+local function restoreNoSpread()
+    for tool, old in pairs(noSpreadOldValues) do
+        if tool.Parent and old.SpreadRadius ~= nil then
+            toolSet(tool, "SpreadRadius", old.SpreadRadius)
+        end
+    end
+    table.clear(noSpreadOldValues)
+end
+task.spawn(function()
+    while alive do
+        task.wait(0.15)
+        if noSpreadEnabled then
+            local containers = { backpack, getCharacter() }
+            for _, container in ipairs(containers) do
+                for _, t in ipairs(container:GetChildren()) do
+                    if t:IsA("Tool") and isGun(t) and not noSpreadBlacklist[t.Name] then
+                        if noSpreadOldValues[t] == nil then
+                            noSpreadOldValues[t] = { SpreadRadius = toolGet(t, "SpreadRadius") }
+                        end
+                        toolSet(t, "SpreadRadius", 0)
+                    end
+                end
+            end
+        end
+    end
+end)
+local removeShieldEnabled = false
+local storedShieldParts = {}
+local function applyShield()
+    if removeShieldEnabled then
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            if d.Name == "RiotShieldPart" and d:IsA("BasePart") then
+                if storedShieldParts[d] == nil then
+                    storedShieldParts[d] = d.CanQuery
+                end
+                d.CanQuery = false
+            end
+        end
+    else
+        for part, value in pairs(storedShieldParts) do
+            part.CanQuery = value
+        end
+        storedShieldParts = {}
+    end
+end
+track(Workspace.DescendantAdded:Connect(function(d)
+    if removeShieldEnabled and d.Name == "RiotShieldPart" and d:IsA("BasePart") then
+        storedShieldParts[d] = d.CanQuery
+        d.CanQuery = false
+    end
+end))
+CombateTab:CreateDivider({ Name = "Rapid Fire" })
+do
+    local group = CombateTab:CreateGroupbox2({
+        Title = "Rapid Fire",
+        Description = "Ative para ajustar a cadência de cada arma.",
+        Flag = "RapidFireMaster",
+        Default = false,
+        Callback = function(state)
+            rapidFireEnabled = state
+            scanTools()
+        end,
+    })
+    for _, name in ipairs(AllWeapons) do
+        group:CreateSlider({
+            Title = name,
+            Flag = "FireRate_" .. name,
+            Min = 0.050,
+            Max = 1.5,
+            Default = weaponRates[name],
+            Step = 0.001,
+            Callback = function(value)
+                weaponRates[name] = value
+                if rapidFireEnabled then
+                    scanTools()
+                end
+            end,
+        })
+    end
+end
+CombateTab:CreateDivider({ Name = "Modifier" })
+CombateTab:CreateToggle({
+    Title = "No Spread",
+    Flag = "NoSpreadToggle",
+    Default = false,
+    Callback = function(state)
+        noSpreadEnabled = state
+        if not state then
+            restoreNoSpread()
+        end
+    end,
+})
+CombateTab:CreateToggle({
+    Title = "Remove Shield",
+    Flag = "RemoveShield",
+    Default = false,
+    Callback = function(state)
+        removeShieldEnabled = state
+        applyShield()
+    end,
+})
+local gunSkinEnabled = false
+local gunSkinColor = Color3.fromRGB(255, 255, 255)
+local gunSkinMaterial = nil
+local originalPartData = gc.watch({})
+local gunPartGuard = gc.watch({})
+local gunMaterialMap = {
+    ["Neon"] = Enum.Material.Neon,
+    ["Glass"] = Enum.Material.Glass,
+    ["ForceField"] = Enum.Material.ForceField,
+    ["Plastic"] = Enum.Material.Plastic,
+    ["SmoothPlastic"] = Enum.Material.SmoothPlastic,
+    ["Metal"] = Enum.Material.Metal,
+    ["Concrete"] = Enum.Material.Concrete,
+    ["Brick"] = Enum.Material.Brick,
+    ["Wood"] = Enum.Material.Wood,
+    ["WoodPlanks"] = Enum.Material.WoodPlanks,
+    ["Grass"] = Enum.Material.Grass,
+    ["Rock"] = Enum.Material.Rock,
+    ["Sand"] = Enum.Material.Sand,
+    ["Snow"] = Enum.Material.Snow,
+    ["Asphalt"] = Enum.Material.Asphalt,
+    ["Pavement"] = Enum.Material.Pavement,
+}
+local function colorsClose(a, b)
+    return math.abs(a.R - b.R) <= 0.01 and math.abs(a.G - b.G) <= 0.01 and math.abs(a.B - b.B) <= 0.01
+end
+local applyGunTextures
+do
+    local function set(obj, key, value)
+        pcall(function()
+            if obj[key] ~= value then
+                obj[key] = value
+            end
+        end)
+    end
+    applyGunTextures = function(part, rec)
+        local active = gunSkinEnabled or gunSkinMaterial ~= nil
+        local strip = active and (gunSkinEnabled or gunSkinMaterial ~= Enum.Material.ForceField)
+        if not active and not rec.Modified then
+            return
+        end
+        rec.Modified = active
+        for _, child in ipairs(part:GetChildren()) do
+            if child:IsA("SurfaceAppearance") then
+                if active then
+                    rec.Surfaces[child] = true
+                    child.Parent = nil
+                end
+            elseif child:IsA("SpecialMesh") then
+                local saved = rec.Meshes[child]
+                if not saved then
+                    saved = { TextureId = child.TextureId, VertexColor = child.VertexColor }
+                    rec.Meshes[child] = saved
+                end
+                set(child, "TextureId", strip and "" or saved.TextureId)
+                set(child, "VertexColor", strip and Vector3.new(1, 1, 1) or saved.VertexColor)
+            elseif child:IsA("Decal") then
+                if rec.Decals[child] == nil then
+                    rec.Decals[child] = child.Transparency
+                end
+                set(child, "Transparency", strip and 1 or rec.Decals[child])
+            end
+        end
+        if not active then
+            for surface in pairs(rec.Surfaces) do
+                pcall(function()
+                    surface.Parent = part
+                end)
+            end
+            rec.Surfaces = {}
+        end
+        if rec.TextureID ~= nil then
+            set(part, "TextureID", strip and "" or rec.TextureID)
+        end
+        if rec.UsePartColor ~= nil then
+            set(part, "UsePartColor", strip or rec.UsePartColor)
+        end
+        set(part, "MaterialVariant", gunSkinMaterial and "" or rec.Variant)
+    end
+end
+local function applyGunGlow(part)
+    local existing = part:FindFirstChild("NeonGlow")
+    if part:IsA("MeshPart") and gunSkinMaterial == Enum.Material.Neon then
+        if not existing then
+            local light = Instance.new("PointLight")
+            light.Name = "NeonGlow"
+            light.Brightness = 2
+            light.Range = 8
+            light.Parent = part
+            existing = light
+        end
+        existing.Color = gunSkinEnabled and gunSkinColor or Color3.fromRGB(255, 255, 255)
+        existing.Enabled = true
+    elseif existing then
+        existing:Destroy()
+    end
+end
+local applyGunOverlay
+do
+    local AssetService = game:GetService("AssetService")
+    local function findFileMesh(part)
+        local mesh = part:FindFirstChildOfClass("SpecialMesh")
+        if mesh and mesh.MeshType == Enum.MeshType.FileMesh and mesh.MeshId ~= "" then
+            return mesh
+        end
+        return nil
+    end
+    local function createMeshPart(meshId)
+        local ok, result = pcall(function()
+            return AssetService:CreateMeshPartAsync(Content.fromUri(meshId))
+        end)
+        if not ok then
+            ok, result = pcall(function()
+                return AssetService:CreateMeshPartAsync(meshId)
+            end)
+        end
+        return ok and result or nil
+    end
+    local function remove(part, rec)
+        if rec.Overlay then
+            rec.Overlay:Destroy()
+            rec.Overlay = nil
+            part.Transparency = rec.Transparency
+        end
+    end
+    local function build(part, rec, mesh)
+        rec.Building = true
+        task.spawn(function()
+            local overlay = createMeshPart(mesh.MeshId)
+            rec.Building = false
+            if not overlay then
+                rec.Failed = true
+                return
+            end
+            if not alive or gunSkinMaterial == nil or not part.Parent or mesh.Parent ~= part then
+                overlay:Destroy()
+                return
+            end
+            overlay.Name = "KingdomSkinMesh"
+            overlay.Anchored = false
+            overlay.CanCollide = false
+            overlay.CanTouch = false
+            overlay.CanQuery = false
+            overlay.Massless = true
+            overlay.Size = overlay.MeshSize * mesh.Scale
+            overlay.CFrame = part.CFrame * CFrame.new(mesh.Offset)
+            local weld = Instance.new("Weld")
+            weld.Part0 = part
+            weld.Part1 = overlay
+            weld.C0 = CFrame.new(mesh.Offset)
+            weld.Parent = overlay
+            overlay.Parent = part
+            rec.Overlay = overlay
+            applyGunOverlay(part, rec)
+        end)
+    end
+    applyGunOverlay = function(part, rec)
+        local mesh = findFileMesh(part)
+        if not mesh or gunSkinMaterial == nil or rec.Transparency >= 1 then
+            remove(part, rec)
+            return
+        end
+        local overlay = rec.Overlay
+        if not overlay or overlay.Parent ~= part then
+            if not rec.Building and not rec.Failed then
+                build(part, rec, mesh)
+            end
+            return
+        end
+        local saved = rec.Meshes[mesh]
+        local keepTexture = not gunSkinEnabled and gunSkinMaterial == Enum.Material.ForceField
+        pcall(function()
+            overlay.TextureID = keepTexture and saved and saved.TextureId or ""
+        end)
+        overlay.Color = gunSkinEnabled and gunSkinColor or rec.Color
+        overlay.Material = gunSkinMaterial
+        overlay.Transparency = rec.Transparency
+        part.Transparency = 1
+        applyGunGlow(overlay)
+    end
+end
+local function applyGunPart(part)
+    if not part or not part:IsA("BasePart") or part.Name == "KingdomSkinMesh" then
+        return
+    end
+    local rec = originalPartData[part]
+    if not rec then
+        if not gunSkinEnabled and gunSkinMaterial == nil then
+            return
+        end
+        rec = {
+            Material = part.Material,
+            Variant = part.MaterialVariant,
+            Color = part.Color,
+            Transparency = part.Transparency,
+            Meshes = {},
+            Decals = {},
+            Surfaces = {},
+        }
+        if part:IsA("MeshPart") then
+            rec.TextureID = part.TextureID
+        end
+        if part:IsA("PartOperation") then
+            rec.UsePartColor = part.UsePartColor
+        end
+        originalPartData[part] = rec
+    end
+    applyGunTextures(part, rec)
+    local color = gunSkinEnabled and gunSkinColor or rec.Color
+    if not colorsClose(part.Color, color) then
+        part.Color = color
+    end
+    local material = gunSkinMaterial or rec.Material
+    if part.Material ~= material then
+        part.Material = material
+    end
+    applyGunGlow(part)
+    applyGunOverlay(part, rec)
+end
+local function hookGunPart(part)
+    if gunPartGuard[part] or not originalPartData[part] then
+        return
+    end
+    gunPartGuard[part] = true
+    local function reapply()
+        if not gunSkinEnabled and gunSkinMaterial == nil then
+            return
+        end
+        task.defer(function()
+            if part.Parent then
+                applyGunPart(part)
+            end
+        end)
+    end
+    gc.track(part, part:GetPropertyChangedSignal("Color"):Connect(reapply))
+    gc.track(part, part:GetPropertyChangedSignal("Material"):Connect(reapply))
+end
+local function applyGunVisuals(obj)
+    if not obj or not (isGun(obj) or (obj:IsA("Model") and gunNames[obj.Name])) then
+        return
+    end
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("BasePart") and d.Name ~= "KingdomSkinMesh" then
+            applyGunPart(d)
+            hookGunPart(d)
+        end
+    end
+end
+local function refreshGunVisuals()
+    for _, t in ipairs(backpack:GetChildren()) do
+        applyGunVisuals(t)
+    end
+    local char = getCharacter()
+    if char then
+        for _, t in ipairs(char:GetChildren()) do
+            applyGunVisuals(t)
+        end
+    end
+end
+task.spawn(function()
+    while alive do
+        task.wait(1)
+        if gunSkinEnabled or gunSkinMaterial ~= nil then
+            refreshGunVisuals()
+        end
+    end
+end)
+local tracerEnabled = false
+local tracerColor = Color3.fromRGB(255, 255, 255)
+local coloredRayParts = gc.watch({})
+local colorHookedRayParts = gc.watch({})
+local tryColorRayPart
+do
+    local held = false
+    local lastShot = 0
+    local function isFireInput(input)
+        return input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch
+            or input.KeyCode == Enum.KeyCode.ButtonR2
+    end
+    track(UserInputService.InputBegan:Connect(function(input)
+        if isFireInput(input) then
+            held = true
+            lastShot = tick()
+        end
+    end))
+    track(UserInputService.InputEnded:Connect(function(input)
+        if isFireInput(input) then
+            held = false
+            lastShot = tick()
+        end
+    end))
+    local function findGunOrigin()
+        local char = getCharacter()
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if not tool or not isGun(tool) then
+            return nil
+        end
+        local muzzle = tool:FindFirstChild("Muzzle", true) or findChildCI(tool, "Muzzle")
+        if muzzle and muzzle:IsA("BasePart") then
+            return muzzle.Position
+        end
+        local head = char:FindFirstChild("Head")
+        return head and head.Position
+    end
+    local function isOwnRay(part)
+        if not held and tick() - lastShot > 0.4 then
+            return false
+        end
+        local origin = findGunOrigin()
+        if not origin then
+            return false
+        end
+        local start = part.Position - part.CFrame.LookVector * (part.Size.Z * 0.5)
+        return (start - origin).Magnitude <= 5
+    end
+    local function hookColorGuard(part)
+        if colorHookedRayParts[part] then
+            return
+        end
+        colorHookedRayParts[part] = true
+        gc.track(
+            part,
+            part:GetPropertyChangedSignal("Color"):Connect(function()
+                local claimed = coloredRayParts[part]
+                if
+                    tracerEnabled
+                    and claimed
+                    and tick() - claimed <= 0.5
+                    and not colorsClose(part.Color, tracerColor)
+                then
+                    part.Color = tracerColor
+                end
+            end)
+        )
+    end
+    tryColorRayPart = function(part)
+        if not tracerEnabled or not part:IsDescendantOf(game) or not isOwnRay(part) then
+            return
+        end
+        coloredRayParts[part] = tick()
+        part.Color = tracerColor
+        hookColorGuard(part)
+    end
+end
+local function refreshTracerColors()
+    for part in pairs(coloredRayParts) do
+        if part and part.Parent then
+            part.Color = tracerColor
+        end
+    end
+end
+track(Workspace.DescendantAdded:Connect(function(d)
+    if tracerEnabled and d:IsA("BasePart") and d.Name:lower():find("ray") then
+        task.defer(tryColorRayPart, d)
+    end
+end))
+local gunSoundName = "Hyperlaser"
+local gunSoundVolume = 0.85
+local setGunSoundEnabled, hookToolSound
+do
+    local soundIds = {
+        ["Hyperlaser"] = "rbxassetid://130113322",
+        ["Laser"] = "rbxassetid://801170812",
+        ["Plasma"] = "rbxassetid://117910836796315",
+        ["Paintball"] = "rbxassetid://120272711453322",
+        ["Bubble"] = "rbxassetid://109359226723492",
+    }
+    local enabled = false
+    local lastPlay = 0
+    local hookedTools = gc.watch({})
+    local watched = gc.watch({})
+    local originalVolumes = gc.watch({})
+    local function play()
+        local id = soundIds[gunSoundName]
+        if not enabled or not id or tick() - lastPlay < 0.05 then
+            return
+        end
+        lastPlay = tick()
+        local sound = Instance.new("Sound")
+        sound.SoundId = id
+        sound.Volume = gunSoundVolume
+        sound.Parent = SoundService
+        sound:Play()
+        Debris:AddItem(sound, 3)
+    end
+    local function mute(sound)
+        if originalVolumes[sound] == nil then
+            originalVolumes[sound] = sound.Volume
+        end
+        sound.Volume = 0
+    end
+    local function isShootSound(obj)
+        return obj:IsA("Sound") and obj.Name:lower():find("shoot") ~= nil
+    end
+    local function watch(sound)
+        if watched[sound] then
+            return
+        end
+        watched[sound] = true
+        if enabled then
+            mute(sound)
+        end
+        gc.track(sound, sound.Played:Connect(play))
+        gc.track(
+            sound,
+            sound:GetPropertyChangedSignal("Volume"):Connect(function()
+                if enabled and sound.Volume > 0 then
+                    mute(sound)
+                end
+            end)
+        )
+        gc.track(
+            sound,
+            sound.Destroying:Connect(function()
+                watched[sound] = nil
+                originalVolumes[sound] = nil
+            end)
+        )
+    end
+    hookToolSound = function(tool)
+        if hookedTools[tool] or not tool:IsDescendantOf(game) or not isGun(tool) then
+            return
+        end
+        hookedTools[tool] = true
+        for _, d in ipairs(tool:GetDescendants()) do
+            if isShootSound(d) then
+                watch(d)
+            end
+        end
+        gc.track(
+            tool,
+            tool.DescendantAdded:Connect(function(d)
+                if isShootSound(d) then
+                    watch(d)
+                    play()
+                end
+            end)
+        )
+    end
+    setGunSoundEnabled = function(state)
+        enabled = state
+        if state then
+            for sound in pairs(watched) do
+                mute(sound)
+            end
+        else
+            for sound, volume in pairs(originalVolumes) do
+                sound.Volume = volume
+            end
+            table.clear(originalVolumes)
+        end
+    end
+end
+local hitSoundIds = {
+    Minecraft = "rbxassetid://8766809464",
+    Bell = "rbxassetid://12856925315",
+    Yippe = "rbxassetid://122470447847332",
+}
+local killSoundIds = {
+    ["Oh My God"] = "rbxassetid://336771379",
+    ["Laughing Cat"] = "rbxassetid://120717906835357",
+    ["Emotional Damage"] = "rbxassetid://8627853380",
+    ["SUS!"] = "rbxassetid://7361207035",
+    ["Clash Royale"] = "rbxassetid://114072050006157",
+    ["Bruh"] = "rbxassetid://133319559387398",
+    ["Rizz"] = "rbxassetid://89068385567682",
+    ["Windows XP"] = "rbxassetid://170321683",
+    ["Plankton Augh"] = "rbxassetid://105065352580494",
+    ["Sponge Bob"] = "rbxassetid://6835794541",
+    ["Undertaker Bell"] = "rbxassetid://73332070629063",
+}
+local hitSoundNames = { "Off", "Minecraft", "Bell", "Yippe" }
+local killSoundNames = {
+    "Off",
+    "Oh My God",
+    "Laughing Cat",
+    "Emotional Damage",
+    "SUS!",
+    "Clash Royale",
+    "Bruh",
+    "Rizz",
+    "Windows XP",
+    "Plankton Augh",
+    "Sponge Bob",
+    "Undertaker Bell",
+}
+local hitSoundName = "Off"
+local killSoundName = "Off"
+local hitSoundVolume = 1.5
+local killSoundVolume = 1.5
+local lastHitSoundTime = 0
+local lastKillSoundTime = 0
+local recentHits = setmetatable({}, { __mode = "k" })
+local hookedKillHumans = gc.watch({})
+local function playEffectSound(id, volume)
+    if not id then
+        return
+    end
+    local sound = Instance.new("Sound")
+    sound.SoundId = id
+    sound.Volume = volume
+    sound.Parent = SoundService
+    sound:Play()
+    Debris:AddItem(sound, 5)
+end
+local function hookTargetCharacter(char)
+    if not char then
+        return
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+    if not alive or not hum or not hum:IsDescendantOf(game) or hookedKillHumans[hum] then
+        return
+    end
+    hookedKillHumans[hum] = true
+    gc.track(
+        hum,
+        hum.Died:Connect(function()
+            if tick() - (recentHits[char] or 0) <= 2 and tick() - lastKillSoundTime >= 0.5 then
+                lastKillSoundTime = tick()
+                playEffectSound(killSoundIds[killSoundName], killSoundVolume)
+            end
+            recentHits[char] = nil
+        end)
+    )
+end
+local function hookKillTarget(target)
+    if target == player then
+        return
+    end
+    if target.Character then
+        task.spawn(hookTargetCharacter, target.Character)
+    end
+    gc.track(
+        target,
+        target.CharacterAdded:Connect(function(char)
+            task.wait(0.1)
+            hookTargetCharacter(char)
+        end)
+    )
+end
+for _, p in ipairs(Players:GetPlayers()) do
+    hookKillTarget(p)
+end
+track(Players.PlayerAdded:Connect(hookKillTarget))
+local installHook
+do
+    env.KingdomProtected = env.KingdomProtected or {}
+    local protected = env.KingdomProtected
+    local function processShots(shots)
+        if (hitSoundName == "Off" and killSoundName == "Off") or type(shots) ~= "table" then
+            return
+        end
+        for _, shot in pairs(shots) do
+            local hitPart = type(shot) == "table" and shot[3]
+            if typeof(hitPart) == "Instance" and hitPart:IsA("BasePart") then
+                local model = hitPart:FindFirstAncestorOfClass("Model")
+                local target = model and Players:GetPlayerFromCharacter(model)
+                if target and target ~= player then
+                    recentHits[model] = tick()
+                    if tick() - lastHitSoundTime >= 0.2 then
+                        lastHitSoundTime = tick()
+                        playEffectSound(hitSoundIds[hitSoundName], hitSoundVolume)
+                    end
+                end
+            end
+        end
+    end
+    env.KingdomShotHandler = processShots
+    installHook = function()
+        local remotes = ReplicatedStorage:FindFirstChild("GunRemotes")
+        env.KingdomShootEvent = remotes and remotes:FindFirstChild("ShootEvent")
+        if env.KingdomNamecallHooked or not (hookmetamethod and newcclosure and getnamecallmethod) then
+            return
+        end
+        local original
+        original = hookmetamethod(
+            game,
+            "__namecall",
+            newcclosure(function(self, ...)
+                local method = getnamecallmethod()
+                if method == "FireServer" then
+                    if self == env.KingdomShootEvent then
+                        local handler = env.KingdomShotHandler
+                        if handler then
+                            task.defer(handler, (...))
+                            if setnamecallmethod then
+                                setnamecallmethod(method)
+                            end
+                        end
+                    end
+                elseif
+                    (method == "Destroy" or method == "Remove")
+                    and protected[self]
+                    and checkcaller
+                    and not checkcaller()
+                then
+                    return nil
+                end
+                return original(self, ...)
+            end)
+        )
+        env.KingdomNamecallHooked = true
+    end
+end
+VisualTab:CreateDivider({ Name = "Gun Customization" })
+VisualTab:CreateGroupbox({
+    Title = "Gun Skin",
+    Flag = "GunSkinGroup",
+    Toggle = {
+        Default = false,
+        Callback = function(state)
+            gunSkinEnabled = state
+            refreshGunVisuals()
+        end,
+    },
+    Colorpicker = {
+        Default = Color3.fromRGB(255, 255, 255),
+        Callback = function(color)
+            gunSkinColor = color
+            if gunSkinEnabled then
+                refreshGunVisuals()
+            end
+        end,
+    },
+})
+VisualTab:CreateDropdown({
+    Title = "Gun Material",
+    Flag = "GunMaterialDropdown",
+    Options = {
+        "Default",
+        "Neon",
+        "Glass",
+        "ForceField",
+        "Plastic",
+        "SmoothPlastic",
+        "Metal",
+        "Concrete",
+        "Brick",
+        "Wood",
+        "WoodPlanks",
+        "Grass",
+        "Rock",
+        "Sand",
+        "Snow",
+        "Asphalt",
+        "Pavement",
+    },
+    Default = "Default",
+    Callback = function(value)
+        gunSkinMaterial = gunMaterialMap[value]
+        refreshGunVisuals()
+    end,
+})
+VisualTab:CreateGroupbox({
+    Title = "Bullet Tracer",
+    Flag = "BulletTracerGroup",
+    Toggle = {
+        Default = false,
+        Callback = function(state)
+            tracerEnabled = state
+        end,
+    },
+    Colorpicker = {
+        Default = Color3.fromRGB(255, 255, 255),
+        Callback = function(color)
+            tracerColor = color
+            refreshTracerColors()
+        end,
+    },
+})
+local crosshair = {}
+do
+    local GuiService = game:GetService("GuiService")
+    local guiName = "KingdomCrosshair"
+    local stepName = "KingdomCrosshairUpdate"
+    local ids = {
+        ["Counter"] = "2827093422",
+        ["Auxius"] = "123300126579474",
+        ["Dot"] = "124821953531726",
+        ["Circle"] = "98062157111602",
+        ["Dot Circle"] = "6879292858",
+    }
+    local screen, cursor = nil, nil
+    local size = 64
+    local lastRaise = 0
+    local function getGuiParent()
+        if type(gethui) == "function" then
+            local ok, result = pcall(gethui)
+            if ok and result then
+                return result
+            end
+        end
+        local ok, coreGui = pcall(function()
+            local service = game:GetService("CoreGui")
+            local probe = Instance.new("Folder")
+            probe.Parent = service
+            probe:Destroy()
+            return service
+        end)
+        if ok and coreGui then
+            return coreGui
+        end
+        return player:WaitForChild("PlayerGui")
+    end
+    local function raise()
+        local parent = screen and screen.Parent
+        if parent then
+            pcall(function()
+                screen.Parent = nil
+                screen.Parent = parent
+            end)
+        end
+    end
+    local function update()
+        if not cursor then
+            return
+        end
+        if os.clock() - lastRaise >= 0.25 then
+            lastRaise = os.clock()
+            raise()
+        end
+        local menuOpen = GuiService.MenuIsOpen
+        cursor.Visible = not menuOpen
+        UserInputService.MouseIconEnabled = menuOpen
+        if not menuOpen then
+            local position = UserInputService:GetMouseLocation()
+            cursor.Position = UDim2.fromOffset(position.X, position.Y)
+        end
+    end
+    local function remove()
+        RunService:UnbindFromRenderStep(stepName)
+        if screen then
+            screen:Destroy()
+            screen, cursor = nil, nil
+            UserInputService.MouseIconEnabled = true
+        end
+    end
+    local function create()
+        local parent = getGuiParent()
+        local old = parent:FindFirstChild(guiName)
+        if old then
+            old:Destroy()
+        end
+        screen = Instance.new("ScreenGui")
+        screen.Name = guiName
+        screen.IgnoreGuiInset = true
+        screen.ResetOnSpawn = false
+        screen.DisplayOrder = 2147483647
+        screen.ZIndexBehavior = Enum.ZIndexBehavior.Global
+        pcall(function()
+            screen.OnTopOfCoreBlur = true
+        end)
+        local parented = pcall(function()
+            screen.Parent = parent
+        end)
+        if not parented or not screen.Parent then
+            screen.Parent = player:WaitForChild("PlayerGui")
+        end
+        cursor = Instance.new("ImageLabel")
+        cursor.Name = "Cursor"
+        cursor.BackgroundTransparency = 1
+        cursor.BorderSizePixel = 0
+        cursor.Size = UDim2.fromOffset(size, size)
+        cursor.AnchorPoint = Vector2.new(0.5, 0.5)
+        cursor.ScaleType = Enum.ScaleType.Fit
+        cursor.ZIndex = 100
+        cursor.Parent = screen
+        RunService:BindToRenderStep(stepName, Enum.RenderPriority.Last.Value, update)
+    end
+    crosshair.set = function(name)
+        local id = ids[name]
+        if not id then
+            remove()
+            return
+        end
+        if not screen or not screen.Parent then
+            remove()
+            create()
+        end
+        cursor.Image = "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
+        update()
+    end
+    crosshair.resize = function(value)
+        size = value
+        if cursor then
+            cursor.Size = UDim2.fromOffset(size, size)
+        end
+    end
+end
+VisualTab:CreateDivider({ Name = "Crosshair" })
+VisualTab:CreateDropdown({
+    Title = "Crosshair",
+    Flag = "CrosshairDropdown",
+    Options = { "Off", "Counter", "Auxius", "Dot", "Circle", "Dot Circle" },
+    Default = "Off",
+    Callback = function(value)
+        crosshair.set(value)
+    end,
+})
+VisualTab:CreateSlider({
+    Title = "Tamanho da Mira",
+    Flag = "CrosshairSize",
+    Min = 8,
+    Max = 150,
+    Default = 64,
+    Step = 1,
+    Callback = function(value)
+        crosshair.resize(value)
+    end,
+})
+VisualTab:CreateDivider({ Name = "Gun Sound" })
+do
+    local group = VisualTab:CreateGroupbox2({
+        Title = "Gun Sound",
+        Description = "Ative para escolher o som e o volume.",
+        Flag = "GunSoundToggle",
+        Default = false,
+        Callback = function(state)
+            setGunSoundEnabled(state)
+        end,
+    })
+    group:CreateDropdown({
+        Title = "Som de Tiro",
+        Flag = "GunSoundName",
+        Options = { "Hyperlaser", "Laser", "Plasma", "Paintball", "Bubble" },
+        Default = "Hyperlaser",
+        Callback = function(value)
+            gunSoundName = value
+        end,
+    })
+    group:CreateSlider({
+        Title = "Volume do Som de Tiro",
+        Flag = "GunSoundVolume",
+        Min = 0,
+        Max = 5,
+        Default = 0.85,
+        Step = 0.05,
+        Callback = function(value)
+            gunSoundVolume = value
+        end,
+    })
+end
+VisualTab:CreateDivider({ Name = "Sound Effects" })
+VisualTab:CreateDropdown({
+    Title = "Hit Sound",
+    Flag = "HitSoundDropdown",
+    Options = hitSoundNames,
+    Default = "Off",
+    Callback = function(value)
+        hitSoundName = value
+        if value ~= "Off" then
+            installHook()
+        end
+    end,
+})
+VisualTab:CreateSlider({
+    Title = "Hit Sound Volume",
+    Flag = "HitSoundVolume",
+    Min = 0,
+    Max = 5,
+    Default = 1.5,
+    Step = 0.05,
+    Callback = function(value)
+        hitSoundVolume = value
+    end,
+})
+VisualTab:CreateDropdown({
+    Title = "Kill Sound",
+    Flag = "KillSoundDropdown",
+    Options = killSoundNames,
+    Default = "Off",
+    Callback = function(value)
+        killSoundName = value
+        if value ~= "Off" then
+            installHook()
+        end
+    end,
+})
+VisualTab:CreateSlider({
+    Title = "Kill Sound Volume",
+    Flag = "KillSoundVolume",
+    Min = 0,
+    Max = 5,
+    Default = 1.5,
+    Step = 0.05,
+    Callback = function(value)
+        killSoundVolume = value
+    end,
+})
+local cameraPhaseEnabled = false
+local setCameraPhase
+do
+    local hidden = {}
+    local touched = {}
+    local oldMode = nil
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    local overlapParams = OverlapParams.new()
+    local function restore(part)
+        local saved = hidden[part]
+        hidden[part] = nil
+        part.Transparency = saved.transparency
+        part.LocalTransparencyModifier = 0
+        for decal, value in pairs(saved.decals) do
+            decal.Transparency = value
+        end
+    end
+    local function hide(part)
+        if not hidden[part] then
+            local saved = { transparency = part.Transparency, decals = {} }
+            for _, d in ipairs(part:GetChildren()) do
+                if d:IsA("Decal") then
+                    saved.decals[d] = d.Transparency
+                    d.Transparency = 1
+                end
+            end
+            hidden[part] = saved
+            touched[part] = true
+        end
+        part.Transparency = 1
+    end
+    local function canHide(part)
+        local model = part:FindFirstAncestorOfClass("Model")
+        return not part:IsA("Terrain") and not (model and model:FindFirstChildOfClass("Humanoid"))
+    end
+    local function update()
+        local cam = Workspace.CurrentCamera
+        local char = getCharacter()
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not cam or not hrp then
+            return
+        end
+        local head = char:FindFirstChild("Head") or hrp
+        local found = {}
+        local ignore = { char }
+        local origin = head.Position
+        for _ = 1, 30 do
+            rayParams.FilterDescendantsInstances = ignore
+            local result = Workspace:Raycast(origin, cam.CFrame.Position - origin, rayParams)
+            if not result or result.Instance:IsA("Terrain") then
+                break
+            end
+            table.insert(ignore, result.Instance)
+            if canHide(result.Instance) then
+                found[result.Instance] = true
+            end
+        end
+        overlapParams.FilterDescendantsInstances = { char }
+        for _, part in ipairs(Workspace:GetPartBoundsInRadius(cam.CFrame.Position, 1.5, overlapParams)) do
+            if part.Position.Y + part.Size.Y / 2 > hrp.Position.Y - 2 and canHide(part) then
+                found[part] = true
+            end
+        end
+        for part in pairs(found) do
+            hide(part)
+        end
+        for part in pairs(hidden) do
+            if not found[part] then
+                restore(part)
+            end
+        end
+    end
+    setCameraPhase = function(enabled)
+        cameraPhaseEnabled = enabled
+        RunService:UnbindFromRenderStep("KingdomCameraPhase")
+        if enabled then
+            oldMode = oldMode or player.DevCameraOcclusionMode
+            player.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+            RunService:BindToRenderStep("KingdomCameraPhase", Enum.RenderPriority.Camera.Value + 1, update)
+        else
+            if oldMode then
+                player.DevCameraOcclusionMode = oldMode
+                oldMode = nil
+            end
+            for part in pairs(hidden) do
+                restore(part)
+            end
+            task.delay(0.2, function()
+                if not cameraPhaseEnabled then
+                    for part in pairs(touched) do
+                        part.LocalTransparencyModifier = 0
+                    end
+                    touched = {}
+                end
+            end)
+        end
+    end
+end
+local unlockZoomEnabled = false
+local function setUnlockZoom(enabled)
+    unlockZoomEnabled = enabled
+    if enabled then
+        player.CameraMaxZoomDistance = 100000
+        player.CameraMinZoomDistance = 0
+    else
+        player.CameraMaxZoomDistance = originalMaxZoom
+        player.CameraMinZoomDistance = originalMinZoom
+    end
+end
+local removeJumpCooldownEnabled = false
+local function destroyAntiJump(obj)
+    if obj:IsA("LuaSourceContainer") and obj.Name:lower() == "antijump" then
+        task.defer(function()
+            pcall(function()
+                obj:Destroy()
+            end)
+        end)
+    end
+end
+local function setRemoveJumpCooldown(enabled)
+    removeJumpCooldownEnabled = enabled
+    if enabled then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            destroyAntiJump(obj)
+        end
+    end
+end
+track(Workspace.DescendantAdded:Connect(function(obj)
+    if removeJumpCooldownEnabled then
+        destroyAntiJump(obj)
+    end
+end))
+local headlessEnabled = false
+local rightKorbloxEnabled = false
+local leftKorbloxEnabled = false
+local function setHeadVisible(visible)
+    local char = getCharacter()
+    local head = char and char:FindFirstChild("Head")
+    if not head then
+        return
+    end
+    head.Transparency = visible and 0 or 1
+    for _, d in ipairs(head:GetDescendants()) do
+        if d:IsA("Decal") or d:IsA("Texture") then
+            d.Transparency = visible and 0 or 1
+        end
+    end
+end
+local function removeRightKorblox()
+    local char = getCharacter()
+    if not char then
+        return
+    end
+    local model = char:FindFirstChild("KingdomRightKorblox")
+    if model then
+        model:Destroy()
+    end
+    local leg = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg")
+    local mesh = leg and leg:FindFirstChild("KingdomKorbloxRightMesh")
+    if mesh then
+        mesh:Destroy()
+    end
+end
+local function applyRightKorblox()
+    local char = getCharacter()
+    if not char or char:FindFirstChild("KingdomRightKorblox") then
+        return
+    end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    local isR15 = humanoid and humanoid.RigType == Enum.HumanoidRigType.R15
+    local rightLeg = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg")
+    if not rightLeg then
+        return
+    end
+    if isR15 then
+        local targetPart = char:FindFirstChild("RightLowerLeg") or char:FindFirstChild("RightFoot") or rightLeg
+        local ok, objects = pcall(function()
+            return game:GetObjects("rbxassetid://139607718")
+        end)
+        local asset = ok and objects and objects[1]
+        if asset then
+            asset.Name = "KingdomRightKorblox"
+            if asset:IsA("Model") then
+                if asset.PrimaryPart then
+                    pcall(function()
+                        asset:PivotTo(targetPart.CFrame)
+                    end)
+                end
+                asset.Parent = char
+                for _, d in ipairs(asset:GetDescendants()) do
+                    if d:IsA("BasePart") then
+                        d.Anchored = false
+                        d.CanCollide = false
+                        d.Massless = true
+                        local weld = Instance.new("WeldConstraint")
+                        weld.Part0 = targetPart
+                        weld.Part1 = d
+                        weld.Parent = d
+                    end
+                end
+                return
+            elseif asset:IsA("BasePart") then
+                asset.Anchored = false
+                asset.CanCollide = false
+                asset.Massless = true
+                asset.CFrame = targetPart.CFrame
+                asset.Parent = char
+                local weld = Instance.new("WeldConstraint")
+                weld.Part0 = targetPart
+                weld.Part1 = asset
+                weld.Parent = asset
+                return
+            else
+                asset:Destroy()
+            end
+        end
+    end
+    if not rightLeg:FindFirstChild("KingdomKorbloxRightMesh") then
+        local mesh = Instance.new("SpecialMesh")
+        mesh.Name = "KingdomKorbloxRightMesh"
+        mesh.MeshId = "rbxassetid://101851696"
+        mesh.TextureId = "rbxassetid://101851254"
+        mesh.Parent = rightLeg
+    end
+end
+local function removeLeftKorblox()
+    local char = getCharacter()
+    local existing = char and char:FindFirstChild("KingdomLeftKorblox")
+    if existing then
+        existing:Destroy()
+    end
+end
+local function applyLeftKorblox()
+    local char = getCharacter()
+    if not char or char:FindFirstChild("KingdomLeftKorblox") then
+        return
+    end
+    local cm = Instance.new("CharacterMesh")
+    cm.Name = "KingdomLeftKorblox"
+    cm.BodyPart = Enum.BodyPart.LeftLeg
+    cm.MeshId = 101851582
+    cm.OverlayTextureId = 101851254
+    cm.Parent = char
+end
+local setDefaultClothes, refreshDefaultClothes
+do
+    local enabled = false
+    local generation = 0
+    local conns = {}
+    local changed = {}
+    local templates = nil
+    local protected = env.KingdomProtected
+    env.FixRoupaON = false
+    env.AntiPisca_ON = false
+    local function fetchTemplates()
+        if not templates then
+            pcall(function()
+                local model = Players:GetCharacterAppearanceAsync(player.UserId)
+                local result = { Shirt = "", Pants = "" }
+                for _, v in ipairs(model:GetChildren()) do
+                    if v:IsA("Shirt") then
+                        result.Shirt = v.ShirtTemplate
+                    elseif v:IsA("Pants") then
+                        result.Pants = v.PantsTemplate
+                    end
+                end
+                model:Destroy()
+                templates = result
+            end)
+        end
+        return templates ~= nil
+    end
+    local function release()
+        for _, conn in ipairs(conns) do
+            conn:Disconnect()
+        end
+        table.clear(conns)
+        table.clear(protected)
+        for item, info in pairs(changed) do
+            pcall(function()
+                if info.created then
+                    item:Destroy()
+                elseif info.parent then
+                    if info.parent.Parent then
+                        item.Parent = info.parent
+                    end
+                else
+                    item[info.key] = info.value
+                end
+            end)
+        end
+        table.clear(changed)
+    end
+    local function claim(char, class, key, target)
+        local item = char:FindFirstChildOfClass(class)
+        if item then
+            changed[item] = { key = key, value = item[key] }
+        else
+            item = Instance.new(class)
+            item.Name = class
+            changed[item] = { created = true }
+        end
+        item[key] = target
+        item.Parent = char
+        protected[item] = true
+        table.insert(
+            conns,
+            item:GetPropertyChangedSignal(key):Connect(function()
+                if item[key] ~= target then
+                    local info = changed[item]
+                    if info and not info.created then
+                        info.value = item[key]
+                    end
+                    item[key] = target
+                end
+            end)
+        )
+    end
+    local function hideExtra(char, child)
+        if child:IsA("ShirtGraphic") then
+            if not changed[child] then
+                changed[child] = { key = "Graphic", value = child.Graphic }
+                child.Graphic = ""
+            end
+        elseif (child:IsA("Shirt") or child:IsA("Pants")) and not protected[child] then
+            changed[child] = { parent = char }
+            task.defer(function()
+                if changed[child] then
+                    child.Parent = nil
+                end
+            end)
+        end
+    end
+    local function apply(char)
+        generation += 1
+        local mine = generation
+        if not enabled or not char then
+            return
+        end
+        if not fetchTemplates() then
+            UI:Notify({ Title = "Kingdom", Description = "Não foi possível carregar sua roupa.", Duration = 4 })
+            return
+        end
+        if mine ~= generation or not enabled or not char.Parent then
+            return
+        end
+        release()
+        claim(char, "Shirt", "ShirtTemplate", templates.Shirt)
+        claim(char, "Pants", "PantsTemplate", templates.Pants)
+        for _, child in ipairs(char:GetChildren()) do
+            hideExtra(char, child)
+        end
+        table.insert(
+            conns,
+            char.ChildAdded:Connect(function(child)
+                hideExtra(char, child)
+            end)
+        )
+    end
+    setDefaultClothes = function(state)
+        enabled = state
+        generation += 1
+        if state then
+            installHook()
+            task.spawn(apply, getCharacter())
+        else
+            release()
+        end
+    end
+    refreshDefaultClothes = function(char)
+        if enabled then
+            task.delay(0.5, apply, char)
+        end
+    end
+end
+local function normalizeSelected(selected)
+    local set = {}
+    if type(selected) == "table" then
+        for k, v in pairs(selected) do
+            if type(k) == "number" and type(v) == "string" then
+                set[v] = true
+            elseif type(k) == "string" and v then
+                set[k] = true
+            end
+        end
+    end
+    return set
+end
+JogadorTab:CreateDivider({ Name = "Camera" })
+JogadorTab:CreateSlider({
+    Title = "FOV Camera",
+    Flag = "FOVSlider",
+    Min = 70,
+    Max = 120,
+    Default = 70,
+    Step = 1,
+    Callback = function(value)
+        local cam = Workspace.CurrentCamera
+        if cam then
+            cam.FieldOfView = value
+        end
+    end,
+})
+JogadorTab:CreateToggle({
+    Title = "Camera Phase",
+    Flag = "CameraPhase",
+    Default = false,
+    Callback = function(state)
+        setCameraPhase(state)
+    end,
+})
+JogadorTab:CreateToggle({
+    Title = "Unlock Zoom",
+    Flag = "UnlockZoom",
+    Default = false,
+    Callback = function(state)
+        setUnlockZoom(state)
+    end,
+})
+JogadorTab:CreateToggle({
+    Title = "Remove Jump Cooldown",
+    Flag = "RemoveJumpCooldown",
+    Default = false,
+    Callback = function(state)
+        setRemoveJumpCooldown(state)
+    end,
+})
+JogadorTab:CreateDivider({ Name = "Avatar" })
+JogadorTab:CreateMultiDropdown({
+    Title = "Avatar Changer",
+    Flag = "AvatarChangerDropdown",
+    Options = { "Headless", "Right Korblox", "Left Korblox" },
+    Default = {},
+    Callback = function(selected)
+        local set = normalizeSelected(selected)
+        local wasHeadless = headlessEnabled
+        headlessEnabled = set["Headless"] == true
+        rightKorbloxEnabled = set["Right Korblox"] == true
+        leftKorbloxEnabled = set["Left Korblox"] == true
+        if headlessEnabled or wasHeadless then
+            setHeadVisible(not headlessEnabled)
+        end
+        if rightKorbloxEnabled then
+            applyRightKorblox()
+        else
+            removeRightKorblox()
+        end
+        if leftKorbloxEnabled then
+            applyLeftKorblox()
+        else
+            removeLeftKorblox()
+        end
+    end,
+})
+JogadorTab:CreateToggle({
+    Title = "Usar Roupa Padrão",
+    Flag = "DefaultClothes",
+    Default = false,
+    Callback = function(state)
+        setDefaultClothes(state)
+    end,
+})
+local vehicleMaxSpeed = 85
+local vehicleTorque = 1.4
+local vehicleTurnSpeed = 0
+local setVehicleMod
+do
+    local enabled = false
+    local originals = {}
+    local cachedCar, cachedAt, targets = nil, 0, {}
+    local function maxSpeed()
+        return vehicleMaxSpeed
+    end
+    local function torque()
+        return vehicleTorque
+    end
+    local function turnSpeed()
+        return vehicleTurnSpeed
+    end
+    local function set(obj, key, value)
+        originals[obj] = originals[obj] or {}
+        if originals[obj][key] == nil then
+            originals[obj][key] = obj[key]
+        end
+        if obj[key] ~= value then
+            obj[key] = value
+        end
+    end
+    local function findLocalCar()
+        local container = Workspace:FindFirstChild("CarContainer")
+        if not container then
+            return nil
+        end
+        local char = getCharacter()
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local seatPart = hum and hum.SeatPart
+        if not seatPart then
+            return nil
+        end
+        local model = seatPart:FindFirstAncestorOfClass("Model")
+        while model and model.Parent ~= container do
+            model = model:FindFirstAncestorOfClass("Model")
+        end
+        return model
+    end
+    local function collect(car)
+        targets = {}
+        for _, d in ipairs(car:GetDescendants()) do
+            if d:IsA("VehicleSeat") then
+                table.insert(targets, { d, "MaxSpeed", maxSpeed })
+                table.insert(targets, { d, "Torque", torque })
+                table.insert(targets, { d, "TurnSpeed", turnSpeed })
+            end
+        end
+        local rwd = car:FindFirstChild("RWD", true)
+        local ms = rwd and rwd:FindFirstChild("MaxSpeed")
+        if ms and ms:IsA("ValueBase") then
+            table.insert(targets, { ms, "Value", maxSpeed })
+        end
+        for _, name in ipairs({ "LW", "RW" }) do
+            local wheel = car:FindFirstChild(name, true)
+            local vs = wheel and wheel:FindFirstChild("VS")
+            if vs and vs:IsA("ValueBase") then
+                table.insert(targets, { vs, "Value", turnSpeed })
+            end
+        end
+    end
+    track(RunService.RenderStepped:Connect(function()
+        if not enabled then
+            return
+        end
+        local car = findLocalCar()
+        if not car then
+            return
+        end
+        if car ~= cachedCar or tick() - cachedAt >= 1 then
+            cachedCar, cachedAt = car, tick()
+            collect(car)
+        end
+        for _, target in ipairs(targets) do
+            set(target[1], target[2], target[3]())
+        end
+    end))
+    setVehicleMod = function(state)
+        enabled = state == true
+        if not enabled then
+            for obj, values in pairs(originals) do
+                for key, value in pairs(values) do
+                    pcall(function()
+                        obj[key] = value
+                    end)
+                end
+            end
+            originals = {}
+            cachedCar, targets = nil, {}
+        end
+    end
+end
+local removeCamsEnabled = false
+local camNames = { "Cafeteria", "Cell block", "Courtyard", "Main Hall" }
+local camOriginalStates = {}
+local function isRemovableCam(part)
+    for _, name in ipairs(camNames) do
+        if part.Name:lower() == name:lower() then
+            return true
+        end
+    end
+    return false
+end
+local function hideCam(d)
+    if camOriginalStates[d] == nil then
+        camOriginalStates[d] = {
+            Transparency = d.Transparency,
+            CanCollide = d.CanCollide,
+        }
+    end
+    d.Transparency = 1
+    d.CanCollide = false
+end
+local function applyCams()
+    if removeCamsEnabled then
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            if d:IsA("BasePart") and isRemovableCam(d) then
+                hideCam(d)
+            end
+        end
+    else
+        for part, orig in pairs(camOriginalStates) do
+            part.Transparency = orig.Transparency
+            part.CanCollide = orig.CanCollide
+        end
+        camOriginalStates = {}
+    end
+end
+local function restoreCams()
+    removeCamsEnabled = false
+    applyCams()
+end
+track(Workspace.DescendantAdded:Connect(function(d)
+    if removeCamsEnabled and d:IsA("BasePart") and isRemovableCam(d) then
+        hideCam(d)
+    end
+end))
+local removeLightsEnabled = false
+local lightOriginalStates = gc.watch({})
+local function applyLights()
+    if removeLightsEnabled then
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            if d:IsA("Light") then
+                if lightOriginalStates[d] == nil then
+                    lightOriginalStates[d] = d.Enabled
+                end
+                d.Enabled = false
+            end
+        end
+    else
+        for light, value in pairs(lightOriginalStates) do
+            light.Enabled = value
+        end
+        table.clear(lightOriginalStates)
+    end
+end
+local function restoreLights()
+    removeLightsEnabled = false
+    applyLights()
+end
+track(Workspace.DescendantAdded:Connect(function(d)
+    if removeLightsEnabled and d:IsA("Light") then
+        lightOriginalStates[d] = d.Enabled
+        d.Enabled = false
+    end
+end))
+DiversosTab:CreateDivider({ Name = "Veículo" })
+do
+    local group = DiversosTab:CreateGroupbox2({
+        Title = "Vehicle Mod",
+        Description = "Ative para modificar o veículo.",
+        Flag = "VehicleModEnabled",
+        Default = false,
+        Callback = function(state)
+            setVehicleMod(state)
+        end,
+    })
+    group:CreateSlider({
+        Title = "Max Speed",
+        Flag = "VehicleMaxSpeed",
+        Min = 75,
+        Max = 300,
+        Default = 85,
+        Step = 1,
+        Callback = function(value)
+            vehicleMaxSpeed = value
+        end,
+    })
+    group:CreateSlider({
+        Title = "Acceleration",
+        Flag = "VehicleTorque",
+        Min = 0,
+        Max = 15,
+        Default = 1.4,
+        Step = 0.1,
+        Callback = function(value)
+            vehicleTorque = value
+        end,
+    })
+    group:CreateSlider({
+        Title = "Turn Speed",
+        Flag = "VehicleTurnSpeed",
+        Min = 0,
+        Max = 25,
+        Default = 0,
+        Step = 1,
+        Callback = function(value)
+            vehicleTurnSpeed = value
+        end,
+    })
+end
+DiversosTab:CreateDivider({ Name = "Remoções" })
+DiversosTab:CreateToggle({
+    Title = "Remove Cams",
+    Flag = "RemoveCams",
+    Default = false,
+    Callback = function(state)
+        removeCamsEnabled = state
+        applyCams()
+    end,
+})
+DiversosTab:CreateToggle({
+    Title = "Remove Lights",
+    Flag = "RemoveLights",
+    Default = false,
+    Callback = function(state)
+        removeLightsEnabled = state
+        applyLights()
+    end,
+})
+local skyboxOrder = {
+    "Default",
+    "Roblox Classic",
+    "Blue Sky",
+    "Bright Day",
+    "Cloudy Day",
+    "Realistic Clouds",
+    "Sunset",
+    "Purple Sky",
+    "Night Stars",
+    "Vintage",
+}
+local applySkybox, updateSkybox
+do
+    local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
+    local skyboxes = {
+        ["Roblox Classic"] = { "591058823", "591059876", "591058104", "591057861", "591057625", "591059642" },
+        ["Blue Sky"] = { "1013852", "1013853", "1013850", "1013851", "1013849", "1013854" },
+        ["Bright Day"] = { "271042516", "271077243", "271042556", "271042310", "271042467", "271077958" },
+        ["Cloudy Day"] = { "401664839", "401664862", "401664960", "401664881", "401664901", "401664936" },
+        ["Realistic Clouds"] = { "600830446", "600831635", "600832720", "600886090", "600833862", "600835177" },
+        ["Sunset"] = { "151165214", "151165197", "151165224", "151165191", "151165206", "151165227" },
+        ["Purple Sky"] = { "149397692", "149397686", "149397697", "149397684", "149397688", "149397702" },
+        ["Night Stars"] = { "12064107", "12064152", "12064121", "12063984", "12064115", "12064131" },
+        ["Vintage"] = { "1012890", "1012891", "1012887", "1012889", "1012888", "1012892" },
+    }
+    local current = "Default"
+    local customSky = nil
+    local existing = Lighting:FindFirstChildOfClass("Sky")
+    local originalSky = existing and existing:Clone()
+    local function destroyOtherSkies()
+        for _, child in ipairs(Lighting:GetChildren()) do
+            if child:IsA("Sky") and child ~= customSky then
+                child:Destroy()
+            end
+        end
+    end
+    updateSkybox = function()
+        local data = skyboxes[current]
+        if not data then
+            return false
+        end
+        destroyOtherSkies()
+        if not customSky or customSky.Parent ~= Lighting then
+            customSky = Instance.new("Sky")
+            customSky.Name = "Sky"
+            for i, face in ipairs(faces) do
+                customSky[face] = "rbxassetid://" .. data[i]
+            end
+            customSky.StarCount = 0
+            customSky.CelestialBodiesShown = false
+            customSky.SunAngularSize = 0
+            customSky.MoonAngularSize = 0
+            customSky.Parent = Lighting
+        end
+        return true
+    end
+    applySkybox = function(name)
+        if name == current then
+            return false
+        end
+        current = name
+        if customSky then
+            customSky:Destroy()
+            customSky = nil
+        end
+        if skyboxes[name] then
+            updateSkybox()
+            return false
+        end
+        destroyOtherSkies()
+        if originalSky then
+            originalSky:Clone().Parent = Lighting
+        end
+        return true
+    end
+end
+local timeChangerEnabled = false
+local clockTime = 12
+local function applyLighting(t)
+    local hour = math.floor(t)
+    local minute = math.floor((t % 1) * 60)
+    Lighting.TimeOfDay = string.format("%02d:%02d:%02d", hour, minute, 0)
+    if t >= 6 and t < 18 then
+        Lighting.Brightness = 2
+        Lighting.Ambient = Color3.fromRGB(120, 120, 120)
+        Lighting.OutdoorAmbient = Color3.fromRGB(140, 140, 140)
+    else
+        Lighting.Brightness = 0.5
+        Lighting.Ambient = Color3.fromRGB(40, 40, 60)
+        Lighting.OutdoorAmbient = Color3.fromRGB(30, 30, 50)
+    end
+end
+local function restoreTimeLighting()
+    Lighting.TimeOfDay = originalLighting.TimeOfDay
+    Lighting.Brightness = originalLighting.Brightness
+    Lighting.Ambient = originalLighting.Ambient
+    Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
+end
+local function restoreLighting()
+    restoreTimeLighting()
+    Lighting.GlobalShadows = originalLighting.GlobalShadows
+    Lighting.ShadowSoftness = originalLighting.ShadowSoftness
+    Lighting.FogEnd = originalLighting.FogEnd
+    Lighting.FogStart = originalLighting.FogStart
+    Lighting.FogColor = originalLighting.FogColor
+end
+track(RunService.Heartbeat:Connect(function()
+    local skyActive = updateSkybox()
+    if timeChangerEnabled then
+        applyLighting(clockTime)
+    elseif skyActive then
+        Lighting.TimeOfDay = "12:00:00"
+        Lighting.Brightness = 2
+        Lighting.Ambient = Color3.fromRGB(204, 204, 204)
+        Lighting.OutdoorAmbient = Color3.fromRGB(230, 230, 230)
+    end
+end))
+AmbienteTab:CreateDivider({ Name = "Skybox" })
+AmbienteTab:CreateDropdown({
+    Title = "Skybox",
+    Flag = "SkyboxDropdown",
+    Options = skyboxOrder,
+    Default = "Default",
+    Callback = function(value)
+        if applySkybox(value) and not timeChangerEnabled then
+            restoreTimeLighting()
+        end
+    end,
+})
+AmbienteTab:CreateDivider({ Name = "Iluminação" })
+do
+    local group = AmbienteTab:CreateGroupbox2({
+        Title = "Time Changer",
+        Description = "Ative para escolher o horário.",
+        Flag = "TimeChangerToggle",
+        Default = false,
+        Callback = function(state)
+            timeChangerEnabled = state
+            if state then
+                applyLighting(clockTime)
+            else
+                restoreTimeLighting()
+            end
+        end,
+    })
+    group:CreateSlider({
+        Title = "Clock",
+        Flag = "TimeSlider",
+        Min = 0,
+        Max = 24,
+        Default = 12,
+        Step = 0.1,
+        Callback = function(value)
+            clockTime = value
+            if timeChangerEnabled then
+                applyLighting(clockTime)
+            end
+        end,
+    })
+end
+AmbienteTab:CreateToggle({
+    Title = "No Shadow",
+    Flag = "NoShadow",
+    Default = false,
+    Callback = function(state)
+        Lighting.GlobalShadows = not state
+    end,
+})
+AmbienteTab:CreateToggle({
+    Title = "No Fog",
+    Flag = "NoFog",
+    Default = false,
+    Callback = function(state)
+        if state then
+            Lighting.FogEnd = 100000
+            Lighting.FogStart = 0
+            Lighting.FogColor = Color3.fromRGB(192, 192, 192)
+        else
+            Lighting.FogEnd = originalLighting.FogEnd
+            Lighting.FogStart = originalLighting.FogStart
+            Lighting.FogColor = originalLighting.FogColor
+        end
+    end,
+})
+local removeSeatEnabled = false
+local applySeat
+do
+    local states = {}
+    local function isTableSeat(obj)
+        if not obj:IsA("Seat") then
+            return false
+        end
+        local parent = obj.Parent
+        while parent and parent ~= Workspace do
+            if parent.Name:lower() == "table2" then
+                return true
+            end
+            parent = parent.Parent
+        end
+        return false
+    end
+    local function disable(seat)
+        if not states[seat] then
+            states[seat] = { Disabled = seat.Disabled, CanTouch = seat.CanTouch }
+        end
+        seat.Disabled = true
+        seat.CanTouch = false
+    end
+    applySeat = function()
+        if removeSeatEnabled then
+            for _, d in ipairs(Workspace:GetDescendants()) do
+                if isTableSeat(d) then
+                    disable(d)
+                end
+            end
+        else
+            for seat, state in pairs(states) do
+                seat.Disabled = state.Disabled
+                seat.CanTouch = state.CanTouch
+            end
+            states = {}
+        end
+    end
+    track(Workspace.DescendantAdded:Connect(function(d)
+        if removeSeatEnabled and isTableSeat(d) then
+            disable(d)
+        end
+    end))
+end
+local removeCellDoorsEnabled = false
+local cellDoorStates = {}
+local function hideCellDoor(d)
+    if cellDoorStates[d] == nil then
+        cellDoorStates[d] = {
+            CanCollide = d.CanCollide,
+            Transparency = d.Transparency,
+        }
+    end
+    d.CanCollide = false
+    d.Transparency = 1
+end
+local function applyCellDoors()
+    if removeCellDoorsEnabled then
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            if d:IsA("BasePart") and d.Name:lower():find("celldoor") then
+                hideCellDoor(d)
+            end
+        end
+    else
+        for part, st in pairs(cellDoorStates) do
+            part.CanCollide = st.CanCollide
+            part.Transparency = st.Transparency
+        end
+        cellDoorStates = {}
+    end
+end
+track(Workspace.DescendantAdded:Connect(function(d)
+    if removeCellDoorsEnabled and d:IsA("BasePart") and d.Name:lower():find("celldoor") then
+        hideCellDoor(d)
+    end
+end))
+local setFenceDamage
+do
+    local states = {}
+    local conns = {}
+    local function disable(part)
+        if states[part] ~= nil then
+            return
+        end
+        states[part] = part.CanTouch
+        part.CanTouch = false
+        table.insert(
+            conns,
+            part:GetPropertyChangedSignal("CanTouch"):Connect(function()
+                if part.CanTouch then
+                    part.CanTouch = false
+                end
+            end)
+        )
+    end
+    local function check(obj, root)
+        if not obj:IsA("BasePart") then
+            return
+        end
+        local node = obj
+        while node and node ~= root do
+            if node.Name:lower() == "damagepart" then
+                disable(obj)
+                return
+            end
+            node = node.Parent
+        end
+    end
+    local function watch(root)
+        if root.Name ~= "Prison_Fences" then
+            return
+        end
+        table.insert(
+            conns,
+            root.DescendantAdded:Connect(function(d)
+                check(d, root)
+            end)
+        )
+        for _, d in ipairs(root:GetDescendants()) do
+            check(d, root)
+        end
+    end
+    setFenceDamage = function(state)
+        for _, conn in ipairs(conns) do
+            conn:Disconnect()
+        end
+        table.clear(conns)
+        for part, value in pairs(states) do
+            part.CanTouch = value
+        end
+        table.clear(states)
+        if state then
+            table.insert(conns, Workspace.ChildAdded:Connect(watch))
+            for _, root in ipairs(Workspace:GetChildren()) do
+                watch(root)
+            end
+        end
+    end
+end
+local autoJumpEnabled = false
+local cState = { last = 0, ignoreUntil = 0, height = 68, waveSpeed = 1 }
+local autoJumpBusy = false
+local autoJumpPositions = {
+    Vector3.new(801, 98, 2391),
+    Vector3.new(839, 98, 2391),
+    Vector3.new(771, 98, 2556),
+    Vector3.new(708, 98, 2506),
+    Vector3.new(709, 98, 2473),
+    Vector3.new(708, 98, 2468),
+    Vector3.new(709, 98, 2435),
+    Vector3.new(510, 122, 2328),
+}
+local function nearAutoJumpPosition(pos)
+    for _, p in ipairs(autoJumpPositions) do
+        local offset = pos - p
+        if Vector3.new(offset.X, 0, offset.Z).Magnitude <= 3 and math.abs(offset.Y) <= 3 then
+            return true
+        end
+    end
+    return false
+end
+local function performAutoJump()
+    if autoJumpBusy then
+        return
+    end
+    autoJumpBusy = true
+    local char = getCharacter()
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hrp and hum and hum.Health > 0 and not hum.PlatformStand then
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "KingdomJumpVelocity"
+        bv.Velocity = Vector3.new(0, cState.height, 0)
+        bv.MaxForce = Vector3.new(0, 100000, 0)
+        bv.P = 1250
+        bv.Parent = hrp
+        Debris:AddItem(bv, 0.4)
+    end
+    task.wait(1.2)
+    autoJumpBusy = false
+end
+track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or not autoJumpEnabled or input.KeyCode ~= Enum.KeyCode.C then
+        return
+    end
+    if tick() < cState.ignoreUntil then
+        return
+    end
+    local char = getCharacter()
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or not nearAutoJumpPosition(hrp.Position) then
+        cState.last = 0
+        return
+    end
+    local now = tick()
+    if now - cState.last <= 0.35 then
+        cState.last = 0
+        task.spawn(performAutoJump)
+    else
+        cState.last = now
+    end
+end))
+local setWaveEnabled, triggerWaveFromBind
+do
+    local TweenService = game:GetService("TweenService")
+    local enabled = false
+    local busy = false
+    local ignoreUntil = 0
+    local function canWave()
+        local char = getCharacter()
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 or hum.PlatformStand then
+            return false
+        end
+        local velocity = hrp.AssemblyLinearVelocity
+        if hum.MoveDirection.Magnitude > 0.1 or Vector3.new(velocity.X, 0, velocity.Z).Magnitude > 2 then
+            return false
+        end
+        return true, hrp, hum
+    end
+    local function moveWave()
+        if not enabled or busy or not canWave() then
+            return
+        end
+        busy = true
+        task.wait(0.3)
+        local ready, hrp, hum = canWave()
+        if enabled and ready then
+            local position = hrp.Position
+            local look = hrp.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            flat = flat.Magnitude > 0 and flat.Unit or Vector3.new(0, 0, -1)
+            local startCf = CFrame.lookAt(position, position + flat)
+            local goalPosition = position + flat * 5
+            local goalCf = CFrame.lookAt(goalPosition, goalPosition + flat) * CFrame.Angles(0, math.rad(90), 0)
+            local oldAutoRotate = hum.AutoRotate
+            hum.AutoRotate = false
+            local duration = 0.24 / cState.waveSpeed
+            local elapsed = 0
+            while elapsed < duration and hrp.Parent and hum.Health > 0 and not hum.PlatformStand do
+                elapsed += RunService.Heartbeat:Wait()
+                local alpha = TweenService:GetValue(
+                    math.clamp(elapsed / duration, 0, 1),
+                    Enum.EasingStyle.Sine,
+                    Enum.EasingDirection.InOut
+                )
+                hrp.CFrame = startCf:Lerp(goalCf, alpha)
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+            hum.AutoRotate = oldAutoRotate
+        end
+        busy = false
+    end
+    local function playWave()
+        local char = getCharacter()
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then
+            return
+        end
+        local ok, played = pcall(function()
+            return hum:PlayEmote("wave")
+        end)
+        if ok and played then
+            return
+        end
+        pcall(function()
+            local channels = game:GetService("TextChatService"):FindFirstChild("TextChannels")
+            local channel = channels and channels:FindFirstChild("RBXGeneral")
+            if channel then
+                channel:SendAsync("/e wave")
+            else
+                player:Chat("/e wave")
+            end
+        end)
+    end
+    setWaveEnabled = function(state)
+        enabled = state
+    end
+    triggerWaveFromBind = function()
+        if not enabled or busy or not canWave() then
+            return
+        end
+        ignoreUntil = tick() + 0.7
+        task.spawn(moveWave)
+        task.spawn(playWave)
+    end
+    track(player.Chatted:Connect(function(message)
+        local msg = message:lower():match("^%s*(.-)%s*$")
+        if tick() > ignoreUntil and (msg == "/e wave" or msg == "e wave") then
+            task.spawn(moveWave)
+        end
+    end))
+end
+local setRagdoll, toggleRagdoll
+do
+    local TweenService = game:GetService("TweenService")
+    local jumpPower = 125
+    local fallTime = 0.18
+    local struggleSpeed = 1
+    local enabled = false
+    local current = nil
+    local limbs = {
+        { name = "Right Shoulder", x = 10, z = 35, speed = 4.2, phase = 0 },
+        { name = "Left Shoulder", x = 10, z = 35, speed = 3.7, phase = 2.1 },
+        { name = "Right Hip", x = 8, z = 22, speed = 3.1, phase = 1.2 },
+        { name = "Left Hip", x = 8, z = 22, speed = 3.5, phase = 4 },
+        { name = "Neck", x = 8, z = 12, speed = 2.3, phase = 0.7 },
+    }
+    local function pressC()
+        cState.ignoreUntil = tick() + 0.2
+        task.spawn(function()
+            local ok = pcall(function()
+                local input = game:GetService("VirtualInputManager")
+                input:SendKeyEvent(true, Enum.KeyCode.C, false, game)
+                task.wait(0.05)
+                input:SendKeyEvent(false, Enum.KeyCode.C, false, game)
+            end)
+            if not ok and keypress and keyrelease then
+                keypress(0x43)
+                task.wait(0.05)
+                keyrelease(0x43)
+            end
+        end)
+    end
+    local function restoreJoints(data)
+        for joint, original in pairs(data.joints) do
+            joint.C0 = original
+        end
+        data.joints = {}
+    end
+    local function stand(jump)
+        local data = current
+        if not data then
+            return
+        end
+        current = nil
+        restoreJoints(data)
+        local hum, root = data.hum, data.root
+        if not hum.Parent or not root.Parent then
+            return
+        end
+        hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+        hum.PlatformStand = false
+        hum.AutoRotate = data.autoRotate
+        if hum.Health <= 0 then
+            return
+        end
+        pressC()
+        local position = root.Position + Vector3.new(0, 2.5, 0)
+        root.CFrame = CFrame.lookAt(position, position + data.direction)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        if jump then
+            hum:ChangeState(Enum.HumanoidStateType.Freefall)
+            root.AssemblyLinearVelocity = Vector3.new(0, jumpPower, 0)
+        else
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+    end
+    local function place(root, cframe)
+        root.CFrame = cframe
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+    local function struggle(data)
+        local root, hum = data.root, data.hum
+        local lying = root.CFrame
+        local center = Vector3.new(lying.Position.X, data.floorY + 1, lying.Position.Z)
+        local rotation = lying.Rotation
+        local seed = math.random() * 100
+        local elapsed = 0
+        local torso = hum.Parent:FindFirstChild("Torso")
+        if torso then
+            for _, limb in ipairs(limbs) do
+                local joint = torso:FindFirstChild(limb.name)
+                if joint and joint:IsA("Motor6D") then
+                    data.joints[joint] = joint.C0
+                    limb.joint = joint
+                end
+            end
+        end
+        while current == data and root.Parent and hum.Health > 0 do
+            local dt = RunService.Heartbeat:Wait()
+            if current ~= data then
+                break
+            end
+            elapsed += dt
+            local time = elapsed * struggleSpeed
+            local blend = math.min(elapsed / 0.4, 1)
+            local strength = blend * math.clamp(0.75 + math.noise(time * 0.7, seed), 0.35, 1)
+            local roll = (math.sin(time * 2.4) * 16 + math.noise(time * 1.3, seed + 10) * 14) * strength
+            local yaw = math.noise(time * 0.45, seed + 20) * 35 * blend
+            place(
+                root,
+                CFrame.new(center) * CFrame.Angles(0, math.rad(yaw), 0) * rotation * CFrame.Angles(0, math.rad(roll), 0)
+            )
+            for _, limb in ipairs(limbs) do
+                local joint = limb.joint
+                local original = joint and data.joints[joint]
+                if original then
+                    local wave = math.sin(time * limb.speed + limb.phase)
+                    local drift = math.noise(time * 1.6, seed + limb.phase * 7)
+                    joint.C0 = original
+                        * CFrame.Angles(
+                            math.rad(drift * limb.x * 2 * strength),
+                            0,
+                            math.rad((wave * 0.7 + drift * 0.6) * limb.z * strength)
+                        )
+                end
+            end
+        end
+        if current == data then
+            restoreJoints(data)
+        end
+    end
+    local function fall()
+        local char = getCharacter()
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 or hum.SeatPart or hum.FloorMaterial == Enum.Material.Air then
+            return
+        end
+        if current then
+            restoreJoints(current)
+        end
+        local look = root.CFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        flat = flat.Magnitude > 0.05 and flat.Unit or Vector3.new(0, 0, -1)
+        local angle = math.rad(math.random(0, 7) * 45)
+        local fallDirection = CFrame.Angles(0, angle, 0):VectorToWorldSpace(flat)
+        local axis = Vector3.yAxis:Cross(fallDirection).Unit
+        local feet = root.Position - Vector3.new(0, 3, 0)
+        local data = {
+            hum = hum,
+            root = root,
+            direction = flat,
+            autoRotate = hum.AutoRotate,
+            floorY = feet.Y,
+            joints = {},
+            ready = false,
+        }
+        current = data
+        pressC()
+        hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+        hum.AutoRotate = false
+        hum.PlatformStand = true
+        hum:ChangeState(Enum.HumanoidStateType.Physics)
+        for _, animation in ipairs(hum:GetPlayingAnimationTracks()) do
+            animation:Stop(0.1)
+        end
+        task.spawn(function()
+            local startRotation = CFrame.lookAt(Vector3.zero, flat)
+            local lift = 0.5 + 0.5 * math.abs(math.sin(angle))
+            local elapsed = 0
+            while elapsed < fallTime and current == data and root.Parent do
+                elapsed += RunService.Heartbeat:Wait()
+                if current ~= data then
+                    break
+                end
+                local alpha = TweenService:GetValue(
+                    math.clamp(elapsed / fallTime, 0, 1),
+                    Enum.EasingStyle.Quad,
+                    Enum.EasingDirection.In
+                )
+                place(
+                    root,
+                    CFrame.new(feet + Vector3.new(0, lift * alpha, 0))
+                        * CFrame.fromAxisAngle(axis, math.rad(90) * alpha)
+                        * startRotation
+                        * CFrame.new(0, 3, 0)
+                )
+            end
+            if current == data then
+                data.ready = true
+                struggle(data)
+            end
+        end)
+    end
+    setRagdoll = function(state)
+        enabled = state
+        if not state then
+            stand(false)
+        end
+    end
+    toggleRagdoll = function()
+        if not enabled then
+            return
+        end
+        local char = getCharacter()
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if current and current.hum == hum then
+            stand(false)
+        else
+            fall()
+        end
+    end
+    track(UserInputService.JumpRequest:Connect(function()
+        if current and current.ready and current.hum.Health > 0 then
+            stand(true)
+        end
+    end))
+end
+GlitchTab:CreateDivider({ Name = "Glitches" })
+GlitchTab:CreateToggle({
+    Title = "Remove Seat",
+    Flag = "RemoveSeat",
+    Default = false,
+    Description = "Remova o mecanismo de sentar nas mesas do pátio",
+    Callback = function(state)
+        removeSeatEnabled = state
+        applySeat()
+    end,
+})
+GlitchTab:CreateToggle({
+    Title = "Remove Cell Doors",
+    Flag = "RemoveCellDoors",
+    Default = false,
+    Callback = function(state)
+        removeCellDoorsEnabled = state
+        applyCellDoors()
+    end,
+})
+GlitchTab:CreateToggle({
+    Title = "Remove Fence Damage",
+    Flag = "RemoveFenceDamage",
+    Default = false,
+    Callback = function(state)
+        setFenceDamage(state)
+    end,
+})
+do
+    local group = GlitchTab:CreateGroupbox2({
+        Title = "Auto Jump",
+        Description = "Faz você fazer o Glitch de ir para o teto ou lado de fora da prisão apertando 'C' rapidamente perto das mesas e arquibancada do pátio",
+        Flag = "AutoJump",
+        Default = false,
+        Callback = function(state)
+            autoJumpEnabled = state
+        end,
+    })
+    group:CreateSlider({
+        Title = "Altura do Pulo",
+        Flag = "AutoJumpHeight",
+        Min = 40,
+        Max = 90,
+        Default = 68,
+        Step = 1,
+        Callback = function(value)
+            cState.height = math.min(value, 90)
+        end,
+    })
+end
+do
+    local group = GlitchTab:CreateGroupbox2({
+        Title = "Wave",
+        Description = "Use '/e wave' no chat para teleportar-se um pouco para frente.",
+        Flag = "Wave",
+        Default = false,
+        Callback = function(state)
+            setWaveEnabled(state)
+        end,
+    })
+    group:CreateSlider({
+        Title = "Velocidade da Passada",
+        Flag = "WaveSpeed",
+        Min = 0.5,
+        Max = 3,
+        Default = 1,
+        Step = 0.1,
+        Callback = function(value)
+            cState.waveSpeed = value
+        end,
+    })
+end
+GlitchTab:CreateToggle({
+    Title = "Ragdoll",
+    Flag = "Ragdoll",
+    Default = false,
+    Description = "Ative e aperte a tecla do Ragdoll para cair. Aperte espaço para pular alto e levantar",
+    Callback = function(state)
+        setRagdoll(state)
+    end,
+})
+BindsTab:CreateDivider({ Name = "Binds" })
+BindsTab:CreateBind({
+    Title = "Wave",
+    Flag = "WaveBindZ",
+    Default = Enum.KeyCode.Z,
+    Callback = function()
+        if alive then
+            triggerWaveFromBind()
+        end
+    end,
+})
+BindsTab:CreateBind({
+    Title = "Ragdoll",
+    Flag = "RagdollBind",
+    Default = Enum.KeyCode.X,
+    Callback = function()
+        if alive then
+            toggleRagdoll()
+        end
+    end,
+})
+local hookedToolCharacters = gc.watch({})
+local function onToolAdded(child)
+    if child:IsA("Tool") then
+        task.wait(0.05)
+        if not alive or not child:IsDescendantOf(game) then
+            return
+        end
+        applyRapidFireToTool(child)
+        applyGunVisuals(child)
+        hookToolSound(child)
+    end
+end
+local function onCharacterSpawned(char)
+    task.wait(0.5)
+    if not alive or not char or not char.Parent then
+        return
+    end
+    if not hookedToolCharacters[char] then
+        hookedToolCharacters[char] = true
+        gc.track(char, char.ChildAdded:Connect(onToolAdded))
+    end
+    for _, container in ipairs({ backpack, char }) do
+        for _, child in ipairs(container:GetChildren()) do
+            task.spawn(onToolAdded, child)
+        end
+    end
+    if headlessEnabled then
+        setHeadVisible(false)
+    end
+    if cameraPhaseEnabled then
+        setCameraPhase(true)
+    end
+    if unlockZoomEnabled then
+        setUnlockZoom(true)
+    end
+    if rightKorbloxEnabled then
+        applyRightKorblox()
+    end
+    if leftKorbloxEnabled then
+        applyLeftKorblox()
+    end
+    refreshDefaultClothes(char)
+end
+if player.Character then
+    task.spawn(onCharacterSpawned, player.Character)
+end
+track(player.CharacterAdded:Connect(function(char)
+    task.spawn(onCharacterSpawned, char)
+end))
+gc.track(backpack, backpack.ChildAdded:Connect(onToolAdded))
+track(player.ChildAdded:Connect(function(child)
+    if child:IsA("Backpack") then
+        backpack = child
+        gc.track(child, child.ChildAdded:Connect(onToolAdded))
+    end
+end))
+UI:Notify({
+    Title = "Kingdom",
+    Description = "Script carregado com sucesso.",
+    Duration = 4,
+})
+local function cleanup()
+    if not alive then
+        return
+    end
+    alive = false
+    env.KingdomShotHandler = nil
+    for _, conn in ipairs(connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    connections = {}
+    gc.release(false)
+    crosshair.set("Off")
+    setRagdoll(false)
+    setWaveEnabled(false)
+    setDefaultClothes(false)
+    setGunSoundEnabled(false)
+    setVehicleMod(false)
+    setFenceDamage(false)
+    applySkybox("Default")
+    restoreLighting()
+    removeShieldEnabled = false
+    applyShield()
+    noSpreadEnabled = false
+    restoreNoSpread()
+    rapidFireEnabled = false
+    scanTools()
+    setCameraPhase(false)
+    setUnlockZoom(false)
+    restoreCams()
+    restoreLights()
+    removeSeatEnabled = false
+    applySeat()
+    removeCellDoorsEnabled = false
+    applyCellDoors()
+    gunSkinEnabled = false
+    gunSkinMaterial = nil
+    refreshGunVisuals()
+    tracerEnabled = false
+    removeJumpCooldownEnabled = false
+    autoJumpEnabled = false
+    if headlessEnabled then
+        setHeadVisible(true)
+    end
+    removeRightKorblox()
+    removeLeftKorblox()
+    if Workspace.CurrentCamera then
+        Workspace.CurrentCamera.FieldOfView = originalFov
+    end
+end
+env.KingdomCleanup = cleanup
+UI:OnCleanup(cleanup)
