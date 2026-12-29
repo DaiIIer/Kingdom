@@ -1444,6 +1444,7 @@ function Library.new(config)
     self:_build(config)
     if not self._keyPending then
         self:_startMouseWatcher()
+        self:_buildUserTab()
         self:_buildDefaultSettingsTab()
         self:_startStatsUpdater()
     end
@@ -2145,6 +2146,9 @@ function Library:_buildKeySystem(config)
                 end
                 -- Fecha a tela de key e executa o código entregue pela API
                 -- (ele cria a própria janela, com KeySystem = false).
+                local info = { expiresAt = data.expiresAt, daysLeft = data.daysLeft }
+                Library.KeyInfo = info
+                pcall(function() getgenv().KingdomKeyInfo = info end)
                 self:Destroy()
                 local ran, err = pcall(chunk)
                 if not ran then
@@ -3909,7 +3913,7 @@ function Library:CreateTab(config, isSettings)
         BorderSizePixel = 0,
         Text = "",
         AutoButtonColor = false,
-        LayoutOrder = isSettings and 100000 or (#self._tabOrder + 1),
+        LayoutOrder = isSettings == true and 100000 or isSettings == "user" and 99999 or (#self._tabOrder + 1),
         Parent = self.TabList,
     })
     self:_bindTheme(button, "BackgroundColor3", "Component")
@@ -4017,6 +4021,63 @@ function Library:CreateTab(config, isSettings)
         end
     end
     return tab
+end
+
+-- Aba User: sempre a penúltima, logo acima de Configurações.
+function Library:_buildUserTab()
+    if self._tabs["User"] then return end
+    local tab = self:CreateTab({ Name = "User" }, "user")
+    self._userTab = tab
+    tab:CreateDivider({ Name = "User" })
+    tab._nextOrder += 1
+    local panel = make("Frame", {
+        Name = "UserPanel",
+        Size = UDim2.new(1, 0, 0, 132),
+        BorderSizePixel = 0,
+        LayoutOrder = tab._nextOrder,
+        Parent = tab._page,
+    })
+    self:_bindTheme(panel, "BackgroundColor3", "Component")
+    corner(panel, 10)
+    local avatar = make("ImageLabel", {
+        Name = "Avatar",
+        Size = UDim2.fromOffset(84, 84),
+        Position = UDim2.fromOffset(16, 16),
+        BackgroundTransparency = 1,
+        Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=150&h=150",
+        Parent = panel,
+    })
+    corner(avatar, 42)
+    local function line(text, y, size, weight, theme)
+        local label = self:_text("TextLabel", {
+            Size = UDim2.new(1, -128, 0, 22),
+            Position = UDim2.fromOffset(116, y),
+            BackgroundTransparency = 1,
+            Text = text,
+            TextSize = size,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Parent = panel,
+        }, weight)
+        self:_bindTheme(label, "TextColor3", theme)
+        return label
+    end
+    line(player.DisplayName, 18, 16, "Bold", "Title")
+    line("@" .. player.Name, 44, 13, "Medium", "Muted")
+    local info = Library.KeyInfo
+    if not info then
+        pcall(function() info = getgenv().KingdomKeyInfo end)
+    end
+    local keyText = "Key: -"
+    if type(info) == "table" and info.expiresAt then
+        local days = info.daysLeft
+        if not days then
+            days = math.max(0, math.ceil((info.expiresAt / 1000 - os.time()) / 86400))
+        end
+        keyText = "Key: " .. tostring(days) .. "d left (expires "
+            .. os.date("%d/%m/%Y", math.floor(info.expiresAt / 1000)) .. ")"
+    end
+    line(keyText, 74, 13, "Medium", "Accent")
 end
 
 function Library:_buildDefaultSettingsTab()
