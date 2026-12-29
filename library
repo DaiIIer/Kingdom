@@ -727,6 +727,20 @@ function Library:_hover(scope, hit, target, key, amount)
     end))
 end
 
+function Library:_hoverDarken(scope, hit, target, key, amount)
+    if self._touch then
+        return
+    end
+    scope:Track(hit.MouseEnter:Connect(function()
+        self:_tween(target, {
+            BackgroundColor3 = self.Theme[key]:Lerp(Color3.new(0, 0, 0), amount or 0.18),
+        })
+    end))
+    scope:Track(hit.MouseLeave:Connect(function()
+        self:_tween(target, { BackgroundColor3 = self.Theme[key] })
+    end))
+end
+
 function Library:SetFont(name)
     if not FONTS[name] then
         warn("[Kingdom] Fonte desconhecida: " .. tostring(name))
@@ -1989,6 +2003,28 @@ function Library:_buildKeySystem(config)
     self._scope:Track(close.MouseButton1Click:Connect(function()
         self:Destroy()
     end))
+
+    local dragging = false
+    local dragStart
+    local startPos
+    self._scope:Track(titleBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = card.Position
+        end
+    end))
+    self._scope:Track(Input.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end))
+    self._scope:Track(Input.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
     local line = make("Frame", {
         Size = UDim2.new(1, 0, 0, 1),
         Position = UDim2.fromOffset(0, self.TopBarHeight),
@@ -2047,7 +2083,7 @@ function Library:_buildKeySystem(config)
     self:_bindTheme(discord, "BackgroundColor3", "Component")
     self:_bindTheme(discord, "TextColor3", "Text")
     self:_themeStroke(discord, "Border")
-    self:_hover(self._scope, discord, discord, "Component", 0.08)
+    self:_hoverDarken(self._scope, discord, discord, "Component", 0.25)
     self._scope:Track(discord.MouseButton1Click:Connect(function()
         local clipboard
         if type(setclipboard) == "function" then
@@ -2071,7 +2107,7 @@ function Library:_buildKeySystem(config)
     )
     self:_bindTheme(verify, "BackgroundColor3", "Accent")
     verify.TextColor3 = luminance(self.Theme.Accent) > 0.6 and DARK_TEXT or WHITE
-    self:_hover(self._scope, verify, verify, "Accent", 0.15)
+    self:_hoverDarken(self._scope, verify, verify, "Accent", 0.18)
 
     local checking = false
     local function setChecking(active)
