@@ -1426,7 +1426,7 @@ function Library.new(config)
     self._hidden = false
     self._minimized = false
     local screen = viewport()
-    local size = config.Size or UDim2.fromOffset(620, 390)
+    local size = config.Size or UDim2.fromOffset(590, 368)
     local minSize = config.MinimizedSize
         or UDim2.fromOffset(self._touch and 160 or 148, self._touch and 44 or 40)
     self._normalWidth = math.max(180, size.X.Scale * screen.X + size.X.Offset)
@@ -2513,7 +2513,11 @@ function Library:_startStatsUpdater()
                 return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
             end)
             if ok and type(ping) == "number" and not self._destroyed then
-                self.PingLabel.Text = tostring(math.floor(ping)) .. " ms"
+                local pingText = tostring(math.floor(ping)) .. " ms"
+                self.PingLabel.Text = pingText
+                if self._userPingLabel then
+                    self._userPingLabel.Text = "Ping: " .. pingText
+                end
             end
             task.wait(1)
         end
@@ -4026,7 +4030,7 @@ function Library:_buildUserTab()
     tab._nextOrder += 1
     local panel = make("Frame", {
         Name = "UserPanel",
-        Size = UDim2.new(1, 0, 0, 132),
+        Size = UDim2.new(1, 0, 0, 128),
         BorderSizePixel = 0,
         LayoutOrder = tab._nextOrder,
         Parent = tab._page,
@@ -4035,17 +4039,17 @@ function Library:_buildUserTab()
     corner(panel, 10)
     local avatar = make("ImageLabel", {
         Name = "Avatar",
-        Size = UDim2.fromOffset(84, 84),
-        Position = UDim2.fromOffset(16, 16),
+        Size = UDim2.fromOffset(76, 76),
+        Position = UDim2.fromOffset(14, 14),
         BackgroundTransparency = 1,
         Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=150&h=150",
         Parent = panel,
     })
-    corner(avatar, 42)
+    corner(avatar, 38)
     local function line(text, y, size, weight, theme)
         local label = self:_text("TextLabel", {
-            Size = UDim2.new(1, -128, 0, 22),
-            Position = UDim2.fromOffset(116, y),
+            Size = UDim2.new(1, -118, 0, 20),
+            Position = UDim2.fromOffset(104, y),
             BackgroundTransparency = 1,
             Text = text,
             TextSize = size,
@@ -4056,8 +4060,8 @@ function Library:_buildUserTab()
         self:_bindTheme(label, "TextColor3", theme)
         return label
     end
-    line(player.DisplayName, 18, 16, "Bold", "Title")
-    line("@" .. player.Name, 44, 13, "Medium", "Muted")
+    line(player.DisplayName, 12, 16, "Bold", "Title")
+    line("@" .. player.Name, 34, 13, "Medium", "Muted")
     local info = Library.KeyInfo
     if not info then
         pcall(function() info = getgenv().KingdomKeyInfo end)
@@ -4068,10 +4072,13 @@ function Library:_buildUserTab()
         if not days then
             days = math.max(0, math.ceil((info.expiresAt / 1000 - os.time()) / 86400))
         end
-        keyText = "Key: " .. tostring(days) .. "d left (expires "
-            .. os.date("%d/%m/%Y", math.floor(info.expiresAt / 1000)) .. ")"
+        keyText = "Key: " .. tostring(days) .. (days == 1 and " dia restante" or " dias restantes")
+    elseif type(info) == "table" then
+        keyText = "Key: Permanente"
     end
-    line(keyText, 74, 13, "Medium", "Accent")
+    line(keyText, 56, 13, "Medium", "Text")
+    line("PlaceId: " .. tostring(game.PlaceId), 78, 13, "Medium", "Muted")
+    self._userPingLabel = line("Ping: - ms", 100, 13, "Medium", "Muted")
 end
 
 function Library:_buildDefaultSettingsTab()
